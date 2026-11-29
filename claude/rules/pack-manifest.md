@@ -51,6 +51,7 @@ token from `permissions:`:
 | `tts:synthesize` | `services.tts` |
 | `mcp:call` | ≥1 entry in `mcp_servers` |
 | `ssh:execute` | `services.ssh` **and** non-empty `ssh_targets.allowed` |
+| `db:access` | `services.db` with a non-empty `integrations` list (and `services.db` needs `db:access`) |
 | `commands:execute:<@scope/pack>` | nothing here — backing lives in the target pack |
 
 - [ ] Adding a permission token to `permissions:`? Add the same token to

@@ -99,7 +99,8 @@ The `huitzo-methodology` skill has the eight run-view authoring rules; the
 - `ctx.secrets` — `await ctx.secrets.require(...)`/`.get(...)` — both async.
 - `ctx.files`, `ctx.http`, `ctx.ssh`, `ctx.telegram`, `ctx.tts`, `ctx.db` —
   each needs its own `services.*` (and, for `ssh`, `ssh_targets`) declaration
-  in `huitzo.yaml`, plus the matching permission token. When a command needs
+  in `huitzo.yaml`, plus the matching permission token (`ctx.db` needs
+  `db:access` and a non-empty `services.db.integrations` list). When a command needs
   a new service/permission, load the `huitzo-manifest` skill (via the Skill
   tool) before editing `huitzo.yaml` — the policy card and permission↔service
   backing rules are easy to get subtly wrong.
