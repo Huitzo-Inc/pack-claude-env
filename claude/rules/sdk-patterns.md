@@ -123,7 +123,7 @@ await ctx.telegram.send(chat_id="123", message="Alert!")
 await ctx.files.write("reports/output.json", json.dumps(report))
 report = await ctx.files.read_json("reports/output.json")
 result = await ctx.ssh.run("gpu-cluster", "uptime")                     # static commands only
-rows = await ctx.db.query("analytics-db", "SELECT * FROM t WHERE id = %s", record_id)
+rows = await ctx.db.query("analytics-db", "SELECT * FROM t WHERE id = %s", record_id)  # db:access + named integration
 api_key = await ctx.secrets.require("USER_API_KEY")                    # always await
 ctx.log.info("processing started", record_id=record_id)                # sync, kwargs scrubbed
 ```

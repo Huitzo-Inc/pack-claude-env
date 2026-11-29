@@ -112,6 +112,28 @@ declaration; granting it without the declaration fails to load.
 | `ssh:execute` | `services.ssh` **and** non-empty `ssh_targets.allowed` | high |
 | `exec:local` | — | high |
 | `tts:synthesize` | `services.tts` | medium |
+| `db:access` | `services.db` with a non-empty `integrations` list | high |
+
+**`db:access` and `services.db`.** The Hub enforces these rules at publish time.
+huitzo-sdk validates them locally from the first release after 1.11.0.
+- `ctx.db` is wired only for a pack whose `policy.allowed_actions` names
+  `db:access`. Declaring `services.db` without granting `db:access` in both
+  `permissions` and `policy.allowed_actions` is rejected.
+- `db:access` is one token for reading and writing. `ctx.db.query` does not
+  restrict a statement to reads.
+- `services.db.integrations` must name at least one database integration. A
+  bare `services.db` grants nothing and is rejected. `["*"]` explicitly allows
+  any of the tenant's database integrations.
+
+```yaml
+# huitzo.yaml — a pack that queries one tenant database
+permissions: ["db:access"]
+policy:
+  allowed_actions: ["db:access"]
+services:
+  db:
+    integrations: ["orders-db"]   # required, non-empty; ["*"] = any
+```
 
 **Parameterized grant:** `commands:execute:<@scope/pack>` (e.g.
 `commands:execute:@acme/claims`) authorizes a cross-pack pipeline stage to run
@@ -172,7 +194,7 @@ every sub-block.
 |---|---|
 | `llm` | `required`, `requirements` (`min_context`, `capabilities`: `structured_output`\|`tool_use`), `profiles` (dict of named requirement overrides) |
 | `http` | `required`, `allowed_domains` (list, no empty entries), `timeout` (default `60`), `max_redirects` (default `5`) |
-| `db` | `required`, `integrations` (list[string]\|null — null = any tenant DB integration) |
+| `db` | `required`, `integrations` (list[string], **required and non-empty**; `["*"]` = any tenant DB integration; needs `db:access`) |
 | `files` | `required`, `max_size_mb`, `allowed_types`, `integrations` (list[string]\|null) |
 | `email` | `required` |
 | `telegram` | `required` |
