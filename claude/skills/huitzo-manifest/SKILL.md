@@ -179,8 +179,7 @@ fails at manifest load.
 `schedule:` requires `services: {cron: {}}`; a pack may have at most 20
 scheduled commands; publish refuses otherwise with codes
 `schedule_without_cron_service` / `scheduled_command_limit_exceeded`. Whenever
-you write a `schedule:` line, write `services: {cron: {}}` in the same edit; when
-you remove the last `schedule:`, remove the `cron` entry with it.
+you write a `schedule:` line, write `services: {cron: {}}` in the same edit.
 
 ```yaml
 services:
