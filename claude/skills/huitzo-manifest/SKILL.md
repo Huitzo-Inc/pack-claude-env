@@ -175,6 +175,22 @@ names, no `L`/`W`/`#N`/`?` extensions. It must not fire more often than **once
 every 15 minutes**; a denser schedule (e.g. `"* * * * *"` or `"*/5 * * * *"`)
 fails at manifest load.
 
+**Rule — a scheduled command needs the cron service.** A command with
+`schedule:` requires `services: {cron: {}}`; a pack may have at most 20
+scheduled commands; publish refuses otherwise with codes
+`schedule_without_cron_service` / `scheduled_command_limit_exceeded`. Whenever
+you write a `schedule:` line, write `services: {cron: {}}` in the same edit.
+
+```yaml
+services:
+  cron: {}
+commands:
+  - name: purge-expired
+    description: Remove expired records
+    entry_point: "my_pack.commands.purge:purge_expired"
+    schedule: "0 * * * *"
+```
+
 `resources` (command-level):
 
 | Field | Type | Default |
@@ -198,7 +214,7 @@ every sub-block.
 | `files` | `required`, `max_size_mb`, `allowed_types`, `integrations` (list[string]\|null) |
 | `email` | `required` |
 | `telegram` | `required` |
-| `cron` | `required` (pairs with a command's `schedule`) |
+| `cron` | `required` whenever any command has `schedule:` (see the rule above) |
 | `ssh` | `required` (pairs with top-level `ssh_targets.allowed`) |
 | `tts` | `required` |
 
