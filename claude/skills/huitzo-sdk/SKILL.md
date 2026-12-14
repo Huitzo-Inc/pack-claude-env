@@ -203,7 +203,8 @@ then synthesizes segment by segment and returns one `BatchSynthesisResult`
 only once every segment has succeeded; a mid-batch failure releases the
 unsynthesized remainder while already-synthesized segments stay debited.
 Client-side ceilings reject before any provider call: 500 segments /
-200,000 characters per call, each segment at or under ~4,000 characters,
+200,000 characters per call (`MAX_BATCH_SEGMENTS`, `MAX_BATCH_CHARACTERS`); the
+backend also enforces its own per-segment character ceiling,
 and `segments` must be a `list[str]` — a bare `str` is rejected, not
 silently exploded per character. Formats remain `SUPPORTED_OUTPUT_FORMATS =
 ("mp3_44100_64", "mp3_44100_128")`.
@@ -331,7 +332,8 @@ MCP family `MCPError`/`MCPConnectionError`/`MCPToolError`/`MCPTimeoutError`/
 class attributes; `IntegrationError` and its subclasses default
 `retryable=True` — the one exception is `ExtensionNotAvailable` (`False`) —
 and `CommandTimeoutError`/`SSHError`/`MCPTimeoutError`/`RateLimitError` also
-default `retryable=True`; everything else defaults `False`. `LLMError.retryable`
+default `retryable=True`, as does `ReservationUnavailableError`; everything else
+defaults `False`. `LLMError.retryable`
 is set per instance from its `category`, defaulting to the class default.
 
 ## Demo mode
