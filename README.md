@@ -43,8 +43,10 @@ The CLI copies `claude/` into the project's `.claude/` (filtered by profile) and
 next to it. Skills are available as `/<skill>`. Run `/huitzo-init` once to wire the project docs
 MCP server.
 
-Install the CLI: `curl -sSf https://raw.githubusercontent.com/Huitzo-Inc/huitzo-launcher/main/install.sh | sh` (Linux/WSL) or
-`brew install Huitzo-Inc/tap/huitzo` (macOS). Docs: <https://docs.huitzo.ai/docs/cli/overview>.
+Install the CLI: `curl -sSf https://raw.githubusercontent.com/Huitzo-Inc/huitzo-launcher/main/install.sh | sh` (Linux/WSL),
+`brew install Huitzo-Inc/tap/huitzo` (macOS), or
+`iwr -useb https://raw.githubusercontent.com/Huitzo-Inc/huitzo-launcher/main/install.ps1 | iex` (native Windows PowerShell).
+Docs: <https://docs.huitzo.ai/docs/cli/overview>.
 
 Pick one channel per project. Both together work but hooks would run twice.
 
@@ -114,6 +116,12 @@ and generic `sk-…` examples in prose files (`.md`, `.mdx`, `.rst`, `.txt`) and
 `.claude/settings.json` only applies once you trust the workspace in Claude Code; it covers read-only
 inspection and the quality-gate commands — note that `Bash(pytest*)` runs the project's own test code,
 so remove it if you open checkouts you do not trust.
+
+**Windows:** the hooks run only where Git for Windows (Git Bash) is installed; until plugin 3.0
+rewrites them shell-free, without it they are skipped and never block edits — each hook sets
+`"onFailure": "continue"` (Claude Code 2.1.295 or later), so a hook that cannot start on native
+Windows without Git Bash continues instead of blocking. An intentional secrets block (exit code 2)
+is a verdict, not a failure, and still blocks.
 
 ### Project docs MCP server
 
