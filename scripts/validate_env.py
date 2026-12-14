@@ -21,6 +21,8 @@ Description: Structural, accuracy and information-boundary validator for the
       6. docs.huitzo.ai links only point at pages in the public inventory.
       7. Stale versions and known-wrong API tokens are absent, and no example
          teaches a model-provider host or an untyped dict return as correct.
+      8. Every "Verified against huitzo-sdk X" stamp in the reference docs
+         equals VERSIONS["huitzo-sdk"] in scripts/check_api_surface.py.
 """
 
 from __future__ import annotations
@@ -103,6 +105,48 @@ STALE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(r"ctx:\s*Context\)\s*->\s*dict\b"),
     ),
 ]
+
+# --- 8. "Verified against huitzo-sdk X" stamps vs the pinned version -----------
+# CONTRIBUTING.md: the stamp and scripts/check_api_surface.py's VERSIONS move in
+# the same commit. These are the docs whose content is re-verified per SDK
+# release; other skills' stamps move with their own package checks.
+DOC_STAMP_FILES = [
+    "claude/skills/huitzo-sdk/SKILL.md",
+    "claude/skills/huitzo-manifest/SKILL.md",
+    "claude/rules/00-huitzo-core.md",
+    "claude/rules/sdk-patterns.md",
+    "claude/rules/pack-manifest.md",
+]
+SDK_STAMP_RE = re.compile(r"Verified against[^\n]*?huitzo-sdk[`']?\s+(\d+\.\d+\.\d+)")
+PINNED_SDK_RE = re.compile(r'"huitzo-sdk":\s*"(\d+\.\d+\.\d+)"')
+
+
+def check_stamps(root: Path, rep: Report) -> None:
+    script = root / "scripts" / "check_api_surface.py"
+    if not script.is_file():
+        rep.add("stamps", "scripts/check_api_surface.py missing")
+        return
+    m = PINNED_SDK_RE.search(script.read_text(encoding="utf-8", errors="replace"))
+    if not m:
+        rep.add("stamps", 'no "huitzo-sdk" entry in VERSIONS of scripts/check_api_surface.py')
+        return
+    pinned = m.group(1)
+    for rel in DOC_STAMP_FILES:
+        path = root / rel
+        if not path.is_file():
+            rep.add("stamps", f"reference doc missing: {rel}")
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        matches = list(SDK_STAMP_RE.finditer(text))
+        if not matches:
+            rep.add("stamps", f"{rel}: no 'Verified against huitzo-sdk X' stamp")
+            continue
+        for m in matches:
+            if m.group(1) != pinned:
+                line = text.count("\n", 0, m.start()) + 1
+                rep.add("stamps", f"{rel}:{line}: stamp says huitzo-sdk {m.group(1)}, "
+                                  f"pinned version is {pinned}")
+
 
 FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 
@@ -326,6 +370,7 @@ def main(argv: list[str]) -> int:
     check_plugin(root, rep)
     check_frontmatter(root, rep)
     check_text(root, rep)
+    check_stamps(root, rep)
     if rep.findings:
         print(f"validate_env: {len(rep.findings)} finding(s)")
         for f in rep.findings:

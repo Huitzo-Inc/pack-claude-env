@@ -7,6 +7,8 @@ paths:
 
 # SDK Patterns
 
+> Verified against huitzo-sdk 1.17.0 (2026-12).
+
 Full reference (exact signatures, every service, testing, anti-patterns): the
 `huitzo-sdk` skill. This rule is the condensed, path-scoped version for
 writing command code (the always-on core is `00-huitzo-core.md`) — it must
@@ -117,6 +119,7 @@ The eight run-view authoring rules are in the `huitzo-methodology` skill.
 
 ```python
 response = await ctx.llm.complete(prompt, profile="default")          # never model=
+r = await ctx.llm.generate(prompt=prompt, schema=ExtractedClaim, profile="default")  # r.parsed is the validated instance; r.usage/.stop_reason come with it
 data = await ctx.http.get("https://api.example.com/data")             # domain must be in huitzo.yaml
 await ctx.email.send(to="user@example.com", subject="Report", body=body)
 await ctx.telegram.send(chat_id="123", message="Alert!")
@@ -142,11 +145,23 @@ await ctx.storage.save("key", data, scope="pack")   # "user" (default) | "pack" 
 
 - `"user"` — per-user, per-pack (default, safest).
 - `"pack"` — shared across users in the tenant, still pack-isolated.
-- `"tenant"` — **no pack component**; every pack in the tenant shares this
-  key space. Use only for deliberate cross-pack sharing with a unique key
-  prefix; never for a generic key like `"config"`.
+- `"tenant"` — shared by every user of the tenant within your pack. The key
+  form has no pack component, but the backend partitions tenant scope per
+  pack: no pack ever sees another pack's tenant keys.
 
 Keys must match `^[a-zA-Z0-9_\-./]{1,256}$` — no `:`.
+
+For declared record families (`state.collections` in `huitzo.yaml`) prefer the
+typed accessor, and group writes that must land together in one transaction:
+
+```python
+tasks = ctx.storage.collection("tasks", Task, scope="user", key_prefix="tasks")
+task = await tasks.get("t-42")                       # Task | None
+
+async with ctx.storage.transaction():
+    await ctx.storage.save("counter", n + 1, scope="pack")
+    await ctx.storage.save("last-run", now_iso, scope="pack")   # both commit or both roll back
+```
 
 ## HTTP allowlist
 

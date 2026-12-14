@@ -4,7 +4,7 @@ You are working in a project that builds on the Huitzo platform: Intelligence Pa
 commands run by the platform) and/or Dashboards (React micro-frontends loaded by Huitzo Hub).
 This rule is the only always-on context; everything else loads on demand.
 
-Verified against: `huitzo-sdk` 1.7.0 · `@huitzo/dashboard-sdk` 0.7.0 ·
+Verified against: `huitzo-sdk` 1.17.0 (2026-12) · `@huitzo/dashboard-sdk` 0.7.0 ·
 `@huitzo/dashboard-sdk-react` 7.0.0 · Claude Code 2.1.269 (2026-09). The installed package always
 wins over this text: when in doubt, read it (see "Get more context").
 
@@ -38,7 +38,7 @@ usage. Rules 2 and 3 decide what it can show: `/huitzo-methodology`, "Run-view a
    profile="default")` — there is no `model=` argument; the platform configures profiles. Never
    reach a model-provider host through `ctx.http`: that call is invisible on the run page.
 4. **Everything through `ctx`.** `ctx.http` (HTTPS, manifest domain allowlist), `ctx.storage`
-   (`save`/`get`, scope `user` or `tenant`), `ctx.files`, `ctx.secrets` (**async**: `await
+   (`save`/`get`, scope `user` | `pack` | `tenant`, all pack-isolated), `ctx.files`, `ctx.secrets` (**async**: `await
    ctx.secrets.require("KEY")`), `ctx.log` (sync). Never raw `requests`, `open()`, `print()`.
 5. **Manifest schema v2 with a policy card.** `huitzo.yaml` needs `schema_version: 2`, `pack:`,
    a `policy:` card whose `allowed_actions` ⊇ `permissions:`, and a backing `services:` block for
@@ -69,7 +69,7 @@ usage. Rules 2 and 3 decide what it can show: `/huitzo-methodology`, "Run-view a
 |---|---|---|
 | `llm` | `complete` / `chat` / `stream`, structured output via `schema=` | `profile=`, never `model=` |
 | `http` | `get` / `post` / `put` / `delete` | HTTPS only; domains from the manifest; never a model host |
-| `storage` | `save` / `get` / `delete` / `exists` / `list` / `query` (+ `_many`) | `tenant` scope is shared across packs |
+| `storage` | `save` / `get` / `delete` / `exists` / `list` / `query` (+ `_many`), `collection` / `transaction` | scopes `user`/`pack`/`tenant`, all pack-isolated; `collection` mirrors a `state.collections` entry |
 | `files` | `read` / `write` / `list` / `exists` / `get_url` (+ Excel/CSV/JSON readers) | user file storage |
 | `secrets` | `require` / `get` / `exists` | all async |
 | `email`, `telegram`, `tts`, `ssh`, `db` | platform integrations | each needs a `services:` declaration |

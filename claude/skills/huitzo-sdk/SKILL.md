@@ -7,7 +7,7 @@ description: >
 argument-hint: "[topic: command, context, llm, storage, errors, testing]"
 ---
 
-> Verified against huitzo-sdk 1.7.0 (2026-09).
+> Verified against huitzo-sdk 1.17.0 (2026-12).
 
 # Huitzo SDK Reference
 
@@ -100,7 +100,7 @@ runtime didn't wire it (except where noted — `pipeline`/`pipe` raise
 
 | Service | Signature |
 |---|---|
-| `ctx.llm` | `async complete(prompt, *, profile="default", system=None, temperature=1.0, max_tokens=None, top_p=None, stop=None, response_format=None, schema=None) -> str \| T`; `async chat(messages, *, profile=..., ...) -> str \| T`; `stream(prompt, *, profile=..., ...) -> AsyncIterator[str]` (not a coroutine — iterate with `async for`) |
+| `ctx.llm` | `async complete(prompt, *, profile="default", system=None, temperature=1.0, max_tokens=None, top_p=None, stop=None, response_format=None, schema=None) -> str \| T`; `async chat(messages, *, profile=..., ...) -> str \| T`; `stream(prompt, *, profile=..., ...) -> AsyncIterator[str]` (not a coroutine — iterate with `async for`); `async generate(*, prompt \| messages, system=None, profile="default", schema=None, schema_retries=2, max_tokens=None, temperature=None, top_p=None, stop=None, response_format=None, reasoning=None, provider_options=None) -> LLMResult` (`.text`, `.parsed`, `.usage`, `.stop_reason`, `.attempts`); `generate_stream(...) -> LLMStream` (async context manager yielding `TextDelta`/`ReasoningDelta`; `.result` after the last event) |
 | `ctx.email` | `async send(*, to, subject, body=None, html=None, cc=None, bcc=None, attachments=None) -> None`; `async send_template(*, to, template_id, template_data=None) -> None` |
 | `ctx.http` | `async get/delete(url, *, headers=None, params=None, timeout=None)`; `async post/put(url, *, headers=None, params=None, json=None, data=None, files=None, timeout=None)` — all `-> Any` |
 | `ctx.telegram` | `async send(*, chat_id: str, message: str, parse_mode=None) -> None`; `async send_document(*, chat_id, document: bytes, filename, caption=None)`; `async send_photo(*, chat_id, photo: bytes, caption=None)` |
@@ -108,7 +108,7 @@ runtime didn't wire it (except where noted — `pipeline`/`pipe` raise
 | `ctx.files` | `async read(path) -> bytes`; `read_excel(path, *, sheet=None)`; `read_csv(path, *, delimiter=",", encoding="utf-8")`; `read_json(path)`; `async write(path, content: str\|bytes, *, binary=False)`; `async delete(path)`; `async move/rename/copy(source, dest)`; `async info(path) -> dict`; `async list(prefix="") -> list[dict]`; `async exists(path) -> bool`; `async get_url(path, *, expires=3600, method="GET") -> str` |
 | `ctx.ssh` | `async run(target: str, command: str, *, timeout=30) -> SSHResult(stdout, stderr, exit_code)` |
 | `ctx.db` | `async query(integration, sql, *params, timeout=30) -> list[dict]`; `async execute(integration, sql, *params, timeout=30) -> int`; `transaction(integration, *, timeout=30)` — async context manager yielding a `DBTransaction` with the same `query`/`execute` shapes |
-| `ctx.storage` | `async save(key, value, *, scope="user", ttl=None, metadata=None) -> str`; `async get(key, *, scope="user", default=None) -> Any`; `async delete/exists(key, *, scope="user")`; `async list(prefix="", *, scope="user", limit=100, offset=0)`; `async save_many/get_many/delete_many(...)`; `async query(prefix="", *, scope="user", metadata=None, limit=100)`; `transaction()` |
+| `ctx.storage` | `async save(key, value, *, scope="user", ttl=None, metadata=None) -> str`; `async get(key, *, scope="user", default=None) -> Any`; `async delete/exists(key, *, scope="user")`; `async list(prefix="", *, scope="user", limit=100, offset=0)`; `async save_many/get_many/delete_many(...)`; `async query(prefix="", *, scope="user", metadata=None, limit=100)`; `collection(name, Model, *, scope=, key_prefix=)` — typed accessor for a declared state collection (sync call, do not `await` it); `transaction()` — async context manager, atomic on the backend |
 | `ctx.commands` | `async execute(command_name, args: dict, *, timeout=None) -> Result` |
 | `ctx.secrets` | **all async**: `async require(key) -> str`; `async get(key) -> str \| None`; `async exists(key) -> bool` |
 | `ctx.log` | sync: `debug/info/warning/error(message: str, **kwargs)` |
@@ -123,6 +123,21 @@ or a manifest-declared profile); the backend `ModelRouter` resolves it to a
 concrete model. There is **no `model=` kwarg** on `complete`/`chat`/`stream` —
 passing one raises `TypeError`. `schema=SomeBaseModel` returns a validated
 instance of that model instead of `str`.
+
+**Structured output with the full result — `generate`.** When you want the
+result object, not just the text or the instance: `result.parsed` is the
+validated model, `result.text`/`.usage`/`.stop_reason`/`.attempts` come with
+it. `schema_retries` (int 0–3, default 2) is how often a schema-validation
+failure is retried with feedback — each retry is its own billed provider call
+and counts in `result.attempts`; after the last retry `generate` raises
+`LLMSchemaError`. A non-`prompt`/`messages` pair, or `schema_retries` outside
+0–3, raises `ValueError` before any provider call.
+
+```python
+result = await ctx.llm.generate(prompt=note, schema=ExtractedClaim,
+                                profile="default", schema_retries=1)
+claim = result.parsed          # an ExtractedClaim, validated
+```
 
 **`ctx.http` — security.** HTTPS-only (localhost exempt in dev). Built-in
 SSRF guard blocks RFC-1918/loopback/link-local/reserved/multicast addresses
@@ -144,13 +159,32 @@ integration's own config sets `allow_ddl=True`. Multi-statement payloads
 (`;` followed by more SQL) are **always** rejected regardless of `allow_ddl`.
 Defaults: 30s timeout (max 300s), 10,000-row cap.
 
-**`ctx.storage` — scopes and the tenant footgun.** Three scopes: `"user"`
-(default, per-user *and* per-pack), `"pack"` (per-pack, shared across users
-in the tenant), `"tenant"` (**no pack component at all** — every pack in the
-tenant shares this flat key space; a common key name like `"config"` will
-silently collide with another pack's data). Prefer `"pack"` for pack-private
-shared state; reserve `"tenant"` for deliberate cross-pack sharing with a
-unique key prefix. Keys must match `^[a-zA-Z0-9_\-./]{1,256}$` — no `:`.
+**`ctx.storage` — three scopes, no cross-pack sharing.** `"user"` (default)
+is per-user *and* per-pack; `"pack"` is per-pack, shared across the users of
+that pack; `"tenant"` is shared by every user of the tenant **within your
+pack**. A tenant-scope key carries no pack component in its wire form
+(`tenant:{tenant_id}:{key}`), but the backend partitions tenant scope per
+pack, so another pack never sees these keys — the old cross-pack `"config"`
+collision footgun is gone. Keys must match `^[a-zA-Z0-9_\-./]{1,256}$` — no `:`.
+
+**Declared state — `collection` and `transaction`.** A pack that keeps typed
+records declares them under `state.collections` in `huitzo.yaml` (see the
+`huitzo-manifest` skill) and reaches them through a typed, immutable accessor:
+`scope=` and `key_prefix=` are required keyword arguments that must repeat the
+manifest entry, every key is `<key_prefix>/<id>` in that scope, and values are
+the model's JSON-mode dump. `get`/`save`/`delete`/`exists`/`ids`/`all` are
+typed on the model. Wrap writes that must land together in one transaction —
+all commit or all roll back:
+
+```python
+tasks = ctx.storage.collection("tasks", Task, scope="user", key_prefix="tasks")
+task = await tasks.get("t-42")                        # Task | None
+await tasks.save("t-42", Task(title="file claim"))    # key: tasks/t-42
+
+async with ctx.storage.transaction():
+    await ctx.storage.save("counter", n + 1, scope="pack")
+    await ctx.storage.save("last-run", now_iso, scope="pack")
+```
 
 **`ctx.files.list()`** returns `list[dict]`, never `list[str]` — the backend
 protocol only guarantees `dict[str, Any]` entries (exact keys are
@@ -160,25 +194,34 @@ against the real backend). `read_json` raises `ValidationError` (not
 wrapped it. `delete`/`move` need the `files:delete` permission in addition to
 `files:write`; `copy` needs only `files:write`.
 
-**`ctx.tts.synthesize_batch`** is a **type contract only** as of 1.7.0 — no
-production backend implements it yet (raises `NotImplementedError` unless
-overridden; only the demo fixture backend does). Keep chunking long scripts
-manually with `synthesize()` until a backend PR lands it. Formats are limited
-to `SUPPORTED_OUTPUT_FORMATS = ("mp3_44100_64", "mp3_44100_128")`; batches
-cap at 500 segments / 200,000 characters.
+**`ctx.tts.synthesize_batch(segments, *, voice_id, language="en",
+output_format="mp3_44100_64")` is real as of 1.17.0** — both platform
+backends (production and demo fixture) implement it; `NotImplementedError`
+only if someone injects a custom backend that doesn't. One call reserves
+quota for the **total** character count across every segment, atomically,
+then synthesizes segment by segment and returns one `BatchSynthesisResult`
+only once every segment has succeeded; a mid-batch failure releases the
+unsynthesized remainder while already-synthesized segments stay debited.
+Client-side ceilings reject before any provider call: 500 segments /
+200,000 characters per call, each segment at or under ~4,000 characters,
+and `segments` must be a `list[str]` — a bare `str` is rejected, not
+silently exploded per character. Formats remain `SUPPORTED_OUTPUT_FORMATS =
+("mp3_44100_64", "mp3_44100_128")`.
 
 **`ctx.log`** kwargs are scrubbed for secret-shaped field names
 (`password|secret|token|api_key|credential|auth|bearer|cookie|...`) before
 they reach the backend. The free-form `message` string is **not** scrubbed —
 never interpolate a secret into it.
 
-**`ctx.mcp` — be honest about this one.** It is typed `Any`; the SDK ships
-**no public MCP client class or Protocol** for pack authors as of 1.7.0 —
-only the `MCPError` family exists at the errors layer. Do not invent a
-`call_tool(...)` shape from memory. Wire the server in the manifest's
-`mcp_servers:` section and grant `mcp:call`; for the current call surface,
-check https://docs.huitzo.ai/docs/sdk/mcp rather than trusting an older
-skill or your own recollection.
+**`ctx.mcp` — be honest about this one.** It is still typed `Any`: the SDK
+ships **no public MCP client class or Protocol** for pack authors as of
+1.17.0. What 1.17.0 does export from the top-level `huitzo_sdk` namespace is
+the **MCP error family** — `MCPError`, `MCPConnectionError`, `MCPToolError`,
+`MCPTimeoutError`, `MCPSchemaError` — so catch those instead of `Exception`.
+Do not invent a `call_tool(...)` shape from memory. Wire the server in the
+manifest's `mcp_servers:` section and grant `mcp:call`; for the current call
+surface, check https://docs.huitzo.ai/docs/sdk/mcp rather than trusting an
+older skill or your own recollection.
 
 **`ctx.integrations` / `ctx.resolve(T)`.** `ctx.integrations.<name>` returns a
 proxy that runs the integration's lazy `connect` (`ensure_ready()`) then
@@ -258,7 +301,10 @@ HuitzoError(message, *, details=None)
 ├── SecretsError(*, secret_name, message)
 ├── ExternalAPIError(*, service, message)
 ├── IntegrationError(*, service, message, details=None)
-│   ├── LLMError(*, provider, model=None, status_code=None, message)
+│   ├── LLMError(*, provider=None, model=None, status_code=None, message=None, category=None, ...)   # every kwarg optional
+│   │   ├── LLMRateLimitError · LLMUnavailableError · LLMRequestRejectedError · LLMConfigurationError
+│   │   ├── LLMRefusalError · LLMTruncatedError · LLMSchemaError · LLMResponseError
+│   │   └── LLMOptionNotSupportedError(*, option=None, supported=None, **attrs)
 │   ├── CronError(*, message)
 │   ├── EmailError(*, message)
 │   ├── HTTPError(*, url, method, status_code=None, response_body=None, message)
@@ -279,11 +325,14 @@ HuitzoError(message, *, details=None)
 ```
 
 All are importable from top-level `huitzo_sdk` (e.g.
-`from huitzo_sdk import CommandTimeoutError, PackPermissionError`). Every
-class carries `code`, `http_status`, and `retryable` class attributes;
-`IntegrationError` and its subclasses default `retryable=True`,
-`CommandTimeoutError`/`SSHError`/`MCPTimeoutError`/`RateLimitError` also
-default `retryable=True`; everything else defaults `False`.
+`from huitzo_sdk import CommandTimeoutError, PackPermissionError`, and the
+MCP family `MCPError`/`MCPConnectionError`/`MCPToolError`/`MCPTimeoutError`/
+`MCPSchemaError`). Every class carries `code`, `http_status`, and `retryable`
+class attributes; `IntegrationError` and its subclasses default
+`retryable=True` — the one exception is `ExtensionNotAvailable` (`False`) —
+and `CommandTimeoutError`/`SSHError`/`MCPTimeoutError`/`RateLimitError` also
+default `retryable=True`; everything else defaults `False`. `LLMError.retryable`
+is set per instance from its `category`, defaulting to the class default.
 
 ## Demo mode
 
@@ -362,9 +411,13 @@ async def test_calls_llm() -> None:
     assert result["answer"] == "the answer"
 ```
 
-There is no `huitzo_sdk.testing` module and no SDK-blessed mock-`Context`
-helper — the pattern above is a community convention you build yourself,
-not an imported fixture.
+`huitzo_sdk.testing` is a real module as of 1.17.0: a testing context with
+hosted-runtime parity (fixture-backed outbound services, deterministic time
+and ids), an effects recorder, the `scenario/1` file format with record and
+replay helpers, and a pytest plugin that loads whenever the SDK is installed.
+Prefer it when you want the test to behave like the runtime; the hand-rolled
+mock above still works for narrow unit tests and is a convention you build
+yourself, not an imported fixture.
 
 ## Anti-patterns
 
@@ -372,6 +425,7 @@ not an imported fixture.
 |---|---|
 | ❌ `ctx.llm.chat(model="claude-sonnet-4-6", ...)` | `ctx.llm.chat(profile="default", ...)` |
 | ❌ `await ctx.storage.set("key", value)` | `await ctx.storage.save("key", value)` |
+| ❌ `tasks = await ctx.storage.collection("tasks", Task, scope="user")` | `tasks = ctx.storage.collection("tasks", Task, scope="user", key_prefix="tasks")` — a plain call (no `await`); `scope=` **and** `key_prefix=` are both required and must match the manifest entry |
 | ❌ `await ctx.telegram.send_message(chat_id=123, text="hi")` | `await ctx.telegram.send(chat_id="123", message="hi")` |
 | ❌ `api_key = ctx.secrets.require("KEY")` (no await) | `api_key = await ctx.secrets.require("KEY")` |
 | ❌ `@command("x", namespace="p", queue="default")` | `@command("x", namespace="p", queue="medium")` |
