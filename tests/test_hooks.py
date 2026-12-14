@@ -50,7 +50,11 @@ def run_hook(event, stdin=b"", cwd=None, env_extra=None):
         for k, v in env_extra.items():
             if v is None:
                 env.pop(k, None)
-    cmd = [sys.executable, "-I", "-X utf8", str(MODULE)]
+    # "-X" and "utf8" as SEPARATE argv elements — CPython silently ignores a
+    # single "-X utf8" element with an embedded space (the trap the launcher
+    # documents in launcher_python.rs), which would leave Windows stderr on
+    # the ANSI code page.
+    cmd = [sys.executable, "-I", "-X", "utf8", str(MODULE)]
     if event is not None:
         cmd.append(event)
     cp = subprocess.run(cmd, input=stdin, cwd=str(cwd), env=env,

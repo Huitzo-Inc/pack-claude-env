@@ -444,9 +444,12 @@ def _secrets_scan() -> int:
     if not content:
         return 0
 
-    # allowlist: a documented placeholder or the docs that talk about secrets
+    # allowlist: a documented placeholder or the docs that talk about secrets.
+    # Match against "/"-normalized separators (2.2.x only ever saw "/" paths
+    # under Git Bash; native Windows tool calls spell file_path with "\").
+    fp_norm = file_path.replace("\\", "/")
     for pattern in _SECRETS_ALLOWLIST:
-        if fnmatch.fnmatchcase(file_path, pattern):
+        if fnmatch.fnmatchcase(fp_norm, pattern):
             return 0
 
     # kill switch: HUITZO_SECRETS_SCAN=off disables, =warn reports but never
