@@ -6,7 +6,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/claude/hooks/session-start.sh\"",
+            "command": "huitzo",
+            "args": [
+              "--launcher-version",
+              "--launcher-python",
+              "${CLAUDE_PLUGIN_ROOT}/claude/hooks/huitzo_hooks.py",
+              "session-start"
+            ],
             "timeout": 15,
             "onFailure": "continue"
           }
@@ -19,7 +25,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/claude/hooks/secrets-scan.sh\"",
+            "command": "huitzo",
+            "args": [
+              "--launcher-version",
+              "--launcher-python",
+              "${CLAUDE_PLUGIN_ROOT}/claude/hooks/huitzo_hooks.py",
+              "secrets-scan"
+            ],
             "timeout": 10,
             "onFailure": "continue"
           }
@@ -32,7 +44,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/claude/hooks/post-edit.sh\"",
+            "command": "huitzo",
+            "args": [
+              "--launcher-version",
+              "--launcher-python",
+              "${CLAUDE_PLUGIN_ROOT}/claude/hooks/huitzo_hooks.py",
+              "post-edit"
+            ],
             "timeout": 10,
             "onFailure": "continue"
           }
@@ -44,7 +62,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/claude/hooks/pre-stop.sh\"",
+            "command": "huitzo",
+            "args": [
+              "--launcher-version",
+              "--launcher-python",
+              "${CLAUDE_PLUGIN_ROOT}/claude/hooks/huitzo_hooks.py",
+              "pre-stop"
+            ],
             "timeout": 10,
             "onFailure": "continue"
           }

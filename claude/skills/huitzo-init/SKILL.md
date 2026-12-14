@@ -14,7 +14,8 @@ plugin. Running it twice in a row changes nothing (idempotent).
 
 Never overwrites an existing file. Never writes `.claude/settings.json`. Never runs
 `git`. The only files this skill ever creates or edits are: `.claude/rules/*.md`,
-`.claude/hooks/*.sh`, `CLAUDE.md`, `AGENTS.md`, `CONSTITUTION.md`, `.mcp.json`.
+`.claude/hooks/huitzo_hooks.py`, `.claude/hooks/_lib.sh`, `.claude/hooks/docs-mcp.sh`,
+`CLAUDE.md`, `AGENTS.md`, `CONSTITUTION.md`, `.mcp.json`.
 
 ## Steps
 
@@ -63,15 +64,23 @@ missing), **skip-exists** (destination already present — never touched),
   - `dashboard-only` drops: `sdk-patterns.md`, `error-handling.md`,
     `pack-manifest.md`. (`testing.md` applies to both — never dropped.)
   - `full-stack` drops nothing.
-- **Hooks** — `<source>/hooks/*.sh` into `.claude/hooks/`, but **only in the
-  seed channel**. In the plugin channel, skip the rest of these hooks entirely and
-  say why: the plugin already runs them itself (via `hooks/hooks.json` →
-  `${CLAUDE_PLUGIN_ROOT}/claude/hooks/*.sh`) — copying them into `.claude/` would
-  just leave an inert, unused second copy. The one exception, in **every** channel
-  including plugin: `docs-mcp.sh` and the `_lib.sh` it sources — copy both into
+- **Hooks** — since 3.0 the four Claude Code hooks are one stdlib-only Python
+  module, `huitzo_hooks.py`, run in exec form (no shell) by the `huitzo`
+  launcher; the 2.2.x `session-start.sh` / `secrets-scan.sh` / `post-edit.sh`
+  / `pre-stop.sh` are gone. Copy `<source>/hooks/huitzo_hooks.py` into
+  `.claude/hooks/`, but **only in the seed channel** (the seeded
+  `settings.json` points the hooks at it). In the plugin channel skip it and
+  say why: the plugin already runs the module itself (via `hooks/hooks.json`
+  → `${CLAUDE_PLUGIN_ROOT}/claude/hooks/huitzo_hooks.py`) — copying it into
+  `.claude/` would just leave an inert, unused second copy. Either way, list
+  any stale 2.2.x hook scripts found under `.claude/hooks/` in the plan with a
+  `stale` action naming them ("remove; replaced by `huitzo_hooks.py`") —
+  this skill never deletes files itself. In **every** channel including
+  plugin: `docs-mcp.sh` and the `_lib.sh` it sources — copy both into
   `.claude/hooks/` when they are missing (create the directory if needed) and
-  `chmod +x` them; if present they are left alone like every other file (delete
-  them to receive a newer version). The
+  `chmod +x` them; if present they are left alone like every other file
+  (delete them to receive a newer version). `huitzo_hooks.py` needs no
+  executable bit — the launcher's Python runs it. The
   reason is the `.mcp.json` entry below: its `command` is a plain path Claude Code
   spawns directly, and a project-scoped `.mcp.json` cannot reference
   `${CLAUDE_PLUGIN_ROOT}` (there is no "current plugin" for it to resolve against),
