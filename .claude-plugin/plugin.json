@@ -2,6 +2,9 @@
   "name": "huitzo",
   "displayName": "Huitzo Developer Environment",
   "version": "3.0.0",
+  "engines": {
+    "claude-code": ">=2.1.295"
+  },
   "description": "Build Intelligence Packs and Dashboards on the Huitzo platform: SDK, manifest, CLI, platform API/MCP and dashboard SDK references, docs-first workflow skills, developer/reviewer agents, safety hooks and a project-docs MCP server.",
   "author": {
     "name": "Huitzo Inc.",

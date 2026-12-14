@@ -121,13 +121,16 @@ and generic `sk-…` examples in prose files (`.md`, `.mdx`, `.rst`, `.txt`) and
 inspection and the quality-gate commands — note that `Bash(pytest*)` runs the project's own test code,
 so remove it if you open checkouts you do not trust.
 
-**Windows:** since plugin 3.0 the hooks need no Git Bash — they run the managed venv's Python in
-exec form, the same code path on every OS. They require the `huitzo` launcher 0.5.0 or later
-(`brew upgrade huitzo`, or `huitzo --launcher-update`); with an older launcher — or before the
-CLI's first run has created the managed venv — the hooks are skipped and never block a tool call.
-Each hook also sets `"onFailure": "continue"` (Claude Code 2.1.295 or later), so a missing
-launcher never blocks edits either. An intentional secrets block (exit code 2) is a verdict, not a
-failure, and still blocks.
+**Hook requirements (all platforms, Windows included):** since plugin 3.0 the hooks need no shell
+and no Git Bash — Claude Code runs `huitzo --launcher-python` in exec form, which runs the managed
+venv's Python, the same code path on every OS. They need:
+
+- the `huitzo` launcher **0.5.0 or later** (`brew upgrade huitzo`, or `huitzo --launcher-update`);
+- Claude Code **2.1.295 or later** (exec-form hooks arrived in 2.1.139, `"onFailure"` in 2.1.295).
+
+Anything older fails open: with an older launcher, before the CLI's first run has created the
+managed venv, or with `huitzo` not on the Windows `PATH`, the hooks are skipped and never block a
+tool call. An intentional secrets block (exit code 2) is a verdict, not a failure, and still blocks.
 
 ### Project docs MCP server
 
