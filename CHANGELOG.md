@@ -3,6 +3,19 @@
 All notable changes to the Huitzo developer environment. Versions follow the
 plugin manifest (`.claude-plugin/plugin.json`).
 
+## 2.2.1 — 2026-12
+
+### Fixed
+- Every hook in `hooks/hooks.json` (plugin channel) and `claude/settings.json`
+  (seed channel) now sets `"onFailure": "continue"` (Claude Code 2.1.295 or
+  later). On native Windows without Git for Windows the `.sh` hook commands
+  cannot run; without `onFailure` a non-zero, non-2 start failure blocked the
+  tool call — `secrets-scan` blocked every Write/Edit. Exit code 2 is still a
+  verdict, so an intentional secrets block keeps blocking. Hooks are skipped,
+  not blocking, until Git Bash is installed; a shell-free rewrite is planned
+  for 3.0. New `.gitattributes` pins `*.sh`/`*.py` to LF so a Windows
+  autocrlf clone cannot corrupt the scripts. Fixes #27.
+
 ## 2.2.0 — 2026-10
 
 Run-view authoring: the environment now teaches and checks the pack shape

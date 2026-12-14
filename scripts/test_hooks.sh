@@ -165,6 +165,19 @@ expect_stdout_contains "flags a command example returning an untyped dict" "unty
 validate_fixture 'async def run(args: Args, ctx: Context) -> Result:'
 if grep -q "untyped dict" "$TMP/out"; then fail "a typed return must pass"; else pass "accepts a typed return model"; fi
 
+echo "validate_env.py (hook onFailure, #27)"
+rm -f "$TMP/env/claude/rules/x.md"
+mkdir -p "$TMP/env/.claude-plugin"
+printf '%s\n' '{"name":"huitzo","agents":[]}' >"$TMP/env/.claude-plugin/plugin.json"
+onfailure_fixture() {  # onfailure_fixture <hooks JSON written to claude/settings.json>
+  printf '%s\n' "{\"hooks\":$1}" >"$TMP/env/claude/settings.json"
+  python3 "$ROOT/scripts/validate_env.py" --root "$TMP/env" >"$TMP/out" 2>"$TMP/err"
+}
+onfailure_fixture '{"PreToolUse":[{"hooks":[{"type":"command","command":"x.sh"}]}]}'
+expect_stdout_contains "flags a hook object with no onFailure" "onFailure"
+onfailure_fixture '{"PreToolUse":[{"hooks":[{"type":"command","command":"x.sh","onFailure":"continue"}]}]}'
+if grep -q "onFailure" "$TMP/out"; then fail 'a hook with onFailure continue must pass'; else pass 'accepts onFailure: continue'; fi
+
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "test_hooks: $FAILURES failure(s)"; exit 1; fi
 echo "test_hooks: all passed"
