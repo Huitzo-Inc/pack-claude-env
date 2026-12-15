@@ -3,7 +3,7 @@
 All notable changes to the Huitzo developer environment. Versions follow the
 plugin manifest (`.claude-plugin/plugin.json`).
 
-## Unreleased
+## 2.3.0 — 2026-12
 
 ### Added
 - `huitzo-sdk`: `ctx.storage.collection(name, Model, *, scope=, key_prefix=)`
@@ -15,6 +15,14 @@ plugin manifest (`.claude-plugin/plugin.json`).
   and the `declarations: strict|advisory` semantics, with an example.
 - `pack-manifest` rule: a "state collections and declarations" checklist
   section.
+- `huitzo-manifest`: a scheduled command needs `services: {cron: {}}` (at most
+  20 scheduled commands per pack; publish refuses with
+  `schedule_without_cron_service` / `scheduled_command_limit_exceeded`).
+- `huitzo-manifest`, `pack-manifest`, `sdk-patterns`, `pack-developer`: the
+  `db:access` token and `services.db` rules — `ctx.db` needs `db:access` in
+  `permissions` and `policy.allowed_actions`, and a non-empty
+  `services.db.integrations` list (`["*"]` explicitly allows any database
+  integration of the tenant).
 - `scripts/check_api_surface.py`: one assertion per fact added or corrected
   here, and a check that the `huitzo-manifest` top-level key table equals
   `PackManifest.model_fields`.
