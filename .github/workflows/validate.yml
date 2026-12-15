@@ -18,12 +18,27 @@ jobs:
         run: python3 scripts/check_legal_headers.py
       - name: Environment validator
         run: python3 scripts/validate_env.py
-      - name: Hook scripts (syntax)
+      - name: Hook scripts (syntax — docs MCP launcher only; hooks are a Python module)
         run: for f in claude/hooks/*.sh; do bash -n "$f"; done
-      - name: Hook scripts (behaviour)
-        run: bash scripts/test_hooks.sh
       - name: Seed simulation (profiles)
         run: python3 scripts/simulate_seed.py
+
+  hooks:
+    name: hook module tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: pip install pytest
+      - name: Hook module behaviour (pytest, exec form, no shell)
+        run: python -m pytest -q tests/
 
   plugin:
     name: claude plugin validate --strict

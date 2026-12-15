@@ -41,7 +41,7 @@ EXPECTATIONS: dict[str, dict[str, list[str]]] = {
             ".claude/skills/huitzo-sdk/SKILL.md",
             ".claude/skills/huitzo-dashboard-sdk/SKILL.md",
             ".claude/skills/huitzo-init/SKILL.md",
-            ".claude/hooks/session-start.sh",
+            ".claude/hooks/huitzo_hooks.py",
             ".claude/hooks/docs-mcp.sh",
             "CONSTITUTION.md",
         ],
@@ -56,6 +56,7 @@ EXPECTATIONS: dict[str, dict[str, list[str]]] = {
             ".claude/skills/cli-non-interactive/SKILL.md",
             ".claude/skills/huitzo-init/SKILL.md",
             ".claude/rules/sdk-patterns.md",
+            ".claude/hooks/huitzo_hooks.py",
             "CONSTITUTION.md",
         ],
         "absent": [
@@ -75,6 +76,7 @@ EXPECTATIONS: dict[str, dict[str, list[str]]] = {
             ".claude/skills/cli-non-interactive/SKILL.md",
             ".claude/skills/huitzo-init/SKILL.md",
             ".claude/rules/react-patterns.md",
+            ".claude/hooks/huitzo_hooks.py",
             "CONSTITUTION.md",
         ],
         "absent": [

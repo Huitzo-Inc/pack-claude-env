@@ -7,8 +7,8 @@ developer and reviewer agents; safety hooks; and a project-docs MCP server. It i
 [Claude Code](https://code.claude.com/docs/en/overview) plugin or is seeded into new projects by
 the `huitzo` CLI.
 
-Verified against `huitzo-sdk` 1.7.0 · `@huitzo/dashboard-sdk` 0.7.0 ·
-`@huitzo/dashboard-sdk-react` 7.0.0 · Claude Code 2.1.269 (path-scoped rules need 2.1.84 or later).
+Verified against `huitzo-sdk` 1.17.0 · `@huitzo/dashboard-sdk` 0.7.1 ·
+`@huitzo/dashboard-sdk-react` 7.0.0 · Claude Code 2.1.334 (hooks need 2.1.295 or later).
 
 ## Install
 
@@ -63,8 +63,8 @@ worked examples). Everything else loads on demand.
 
 | Skill | Verified against | Covers |
 |---|---|---|
-| `huitzo-sdk` | huitzo-sdk 1.7.0 | `@command`, every `ctx.*` service with exact signatures, composing one pipeline, errors, testing patterns |
-| `huitzo-manifest` | huitzo-sdk 1.7.0 | `huitzo.yaml` schema v2, policy card, the 14 permission tokens, services, pipelines and stage naming |
+| `huitzo-sdk` | huitzo-sdk 1.17.0 | `@command`, every `ctx.*` service with exact signatures, composing one pipeline, errors, testing patterns |
+| `huitzo-manifest` | huitzo-sdk 1.17.0 | `huitzo.yaml` schema v2, policy card, the 15 permission tokens, services, pipelines and stage naming |
 | `huitzo-dashboard-sdk` | dashboard-sdk-react 7.0.0 | mount contract, `HuitzoMountContext`, all hooks, Templates, tokens and `hz-*` primitives |
 | `cli-non-interactive` | CLI surface 2026-09 | every developer-facing `huitzo` command, JSON envelope, exit codes, agent recipes |
 | `huitzo-platform` | docs.huitzo.ai | REST API, API keys, task polling, hosted MCP, MCP inside packs, webhooks, secrets model |
@@ -106,6 +106,10 @@ matching file is edited.
 
 ### Hooks (only inside Huitzo projects)
 
+All four hooks are one stdlib-only Python module, `claude/hooks/huitzo_hooks.py`, launched in
+exec form (no shell on any OS) through the `huitzo` CLI launcher:
+`huitzo --launcher-version --launcher-python <module> <event>`.
+
 Session context at start; a blocking secrets scan on writes (API keys, tokens, private keys);
 non-blocking nudges after edits (missing traceability header, hex colours in dashboards,
 `model=` on `ctx.llm`, a model-provider host in a file that uses `ctx.http`, more than one
@@ -117,11 +121,16 @@ and generic `sk-…` examples in prose files (`.md`, `.mdx`, `.rst`, `.txt`) and
 inspection and the quality-gate commands — note that `Bash(pytest*)` runs the project's own test code,
 so remove it if you open checkouts you do not trust.
 
-**Windows:** the hooks run only where Git for Windows (Git Bash) is installed; until plugin 3.0
-rewrites them shell-free, without it they are skipped and never block edits — each hook sets
-`"onFailure": "continue"` (Claude Code 2.1.295 or later), so a hook that cannot start on native
-Windows without Git Bash continues instead of blocking. An intentional secrets block (exit code 2)
-is a verdict, not a failure, and still blocks.
+**Hook requirements (all platforms, Windows included):** since plugin 3.0 the hooks need no shell
+and no Git Bash — Claude Code runs `huitzo --launcher-python` in exec form, which runs the managed
+venv's Python, the same code path on every OS. They need:
+
+- the `huitzo` launcher **0.5.0 or later** (`brew upgrade huitzo`, or `huitzo --launcher-update`);
+- Claude Code **2.1.295 or later** (exec-form hooks arrived in 2.1.139, `"onFailure"` in 2.1.295).
+
+Anything older fails open: with an older launcher, before the CLI's first run has created the
+managed venv, or with `huitzo` not on the Windows `PATH`, the hooks are skipped and never block a
+tool call. An intentional secrets block (exit code 2) is a verdict, not a failure, and still blocks.
 
 ### Project docs MCP server
 
@@ -158,7 +167,7 @@ python3 scripts/validate_env.py          # structure, frontmatter, information b
 python3 scripts/check_api_surface.py     # documented API facts vs the published packages (network)
 python3 scripts/check_links.py           # every external link resolves (network)
 python3 scripts/simulate_seed.py         # what each profile seeds into a project
-bash scripts/test_hooks.sh               # hook behaviour against synthetic Claude Code events; validator fixtures
+python3 -m pytest -q tests/              # hook module behaviour against synthetic Claude Code events; validator fixtures
 claude plugin validate . --strict        # marketplace manifest (+ nested plugin manifest)
 claude plugin validate ./.claude-plugin/plugin.json --strict
 claude plugin validate ./claude --strict # skills and agents frontmatter
@@ -171,7 +180,9 @@ CI runs the same checks on every pull request. See `CONTRIBUTING.md`.
 Plugin channel: `/plugin update huitzo`, then `/huitzo:huitzo-init` to refresh the managed blocks
 and rules (existing files are never overwritten; delete a rule file to receive the new version).
 Seed channel: re-run `/huitzo-init`, or copy `claude/` from a fresh clone of this repository over
-`.claude/`.
+`.claude/`. After updating to 3.0, delete the old hook scripts (`session-start.sh`,
+`secrets-scan.sh`, `post-edit.sh`, `pre-stop.sh`) from `.claude/hooks/` — `huitzo_hooks.py`
+replaces all four; `docs-mcp.sh` and `_lib.sh` stay.
 
 ## Learn by doing
 

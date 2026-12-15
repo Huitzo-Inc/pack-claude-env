@@ -12,10 +12,16 @@ Description: Structural, accuracy and information-boundary validator for the
       1. No symlinks anywhere (the Huitzo CLI rejects the whole clone otherwise).
       2. Profiles: every listed path exists; for partial profiles every file under
          claude/ is either included or covered by an exclude prefix.
-      3. Plugin manifest: agents list == claude/agents/*.md; hook scripts exist and
-         are executable; every hook object sets `onFailure: "continue"` (a hook that
-         cannot launch must never block the tool call — see #27); settings.json carries
-         no `mcpServers` (Claude Code ignores it).
+      3. Plugin manifest: agents list == claude/agents/*.md; every hook object is
+         exec form (command `huitzo` with args starting `--launcher-version
+         --launcher-python`, script ending `claude/hooks/huitzo_hooks.py`, event
+         one of the four — see #27), sets `onFailure: "continue"`, and that module
+         exists; settings.json carries no `mcpServers` (Claude Code ignores it).
+      3b. Zero-shell gate: no hook definition (hooks.json, settings.json, the
+         claude/hooks/ entries of the profiles) references `.sh`, `bash`, `sh -c`
+         or `jq`, and the hook module never uses `shell=True` (issue #27).
+         Exception: `_lib.sh` and `docs-mcp.sh` are not hook definitions —
+         docs-mcp.sh is the MCP launcher (see #28) and sources _lib.sh.
       4. Frontmatter: skills have name == folder + description; agents have
          name + description.
       5. Information boundary: no private-repo links, retired vocabulary, internal
@@ -226,12 +232,30 @@ def check_profiles(root: Path, rep: Report) -> None:
                 rep.add("profiles", f"{prof.name}: include entry outside claude/: {entry}")
 
 
+# Exec-form hook contract (Huitzo-Inc/pack-claude-env#27): Claude Code runs
+# `huitzo --launcher-version --launcher-python <script> <event>` directly, no
+# shell on any OS. The launcher >= 0.5.0 runs the managed venv's Python as
+# `python -I -X utf8 <script> <event>`; older launchers answer
+# --launcher-version and exit 0, so the hooks are skipped, never blocking.
+HOOK_LAUNCHER_ARGS = ["--launcher-version", "--launcher-python"]
+HOOK_SCRIPT_SUFFIX = "claude/hooks/huitzo_hooks.py"
+HOOK_EVENTS = {"session-start", "secrets-scan", "post-edit", "pre-stop"}
+# Tokens no hook definition may reference — hooks must launch without a shell.
+SHELL_TOKENS = (".sh", "bash", "sh -c", "jq")
+# Not hook definitions: _lib.sh is a library, docs-mcp.sh the docs MCP launcher
+# (tracked separately in #28); both stay seeded, docs-mcp.sh sources _lib.sh.
+NOT_HOOK_SCRIPTS = {"_lib.sh", "docs-mcp.sh"}
+
+
 def check_hook_objects(hooks: dict, where: str, rep: Report) -> None:
-    """Every hook object must set onFailure (Huitzo-Inc/pack-claude-env#27): on native
-    Windows without Git Bash the .sh commands cannot launch, and per the Claude Code
-    hooks docs a launch failure with onFailure unset blocks the tool call. The field
-    needs Claude Code 2.1.295 or later. "block" is a valid value but every hook we ship
-    must "continue" so a missing shell never blocks edits."""
+    """Every hook object must be exec form (see HOOK_LAUNCHER_ARGS) and set
+    onFailure (Huitzo-Inc/pack-claude-env#27): a hook that cannot launch must
+    never block the tool call; per the Claude Code hooks docs a launch failure
+    with onFailure unset blocks the tool call. The field needs Claude Code
+    2.1.295 or later. "block" is a valid value but every hook we ship must
+    "continue" so a missing launcher (or one older than 0.5.0) never blocks
+    edits. The zero-shell gate also rejects any shell token in the command or
+    args of a hook definition."""
     for group in hooks.values():
         for entry in group:
             for hook in entry.get("hooks", []):
@@ -243,6 +267,45 @@ def check_hook_objects(hooks: dict, where: str, rep: Report) -> None:
                     rep.add("onFailure", f'{where}: hook {cmd!r} has onFailure {value!r}; expected "continue" or "block"')
                 elif value != "continue":
                     rep.add("onFailure", f'{where}: hook {cmd!r} sets onFailure "block"; shipped hooks must "continue"')
+                args = hook.get("args")
+                strings: list[str] = [cmd] if isinstance(cmd, str) else []
+                if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+                    rep.add("exec-form", f'{where}: hook {cmd!r} has no string args list; '
+                                         'expected command "huitzo" with args (issue #27: no shell on any OS)')
+                else:
+                    strings += list(args)
+                    if len(args) != 4 or args[:2] != HOOK_LAUNCHER_ARGS:
+                        rep.add("exec-form", f"{where}: hook args must start with "
+                                             f'{" ".join(HOOK_LAUNCHER_ARGS)} and carry exactly '
+                                             f"[<script>, <event>], got {args!r}")
+                    else:
+                        if not args[2].replace("\\", "/").endswith(HOOK_SCRIPT_SUFFIX):
+                            rep.add("exec-form", f"{where}: hook script arg {args[2]!r} must end with {HOOK_SCRIPT_SUFFIX}")
+                        if args[3] not in HOOK_EVENTS:
+                            rep.add("exec-form", f"{where}: hook event arg {args[3]!r} must be one of {sorted(HOOK_EVENTS)}")
+                if cmd != "huitzo":
+                    rep.add("exec-form", f'{where}: hook command {cmd!r} is not the "huitzo" launcher')
+                for s in strings:
+                    for token in SHELL_TOKENS:
+                        if token in s:
+                            rep.add("zero-shell", f"{where}: hook definition references {token!r}: {s!r}")
+
+
+def check_zero_shell(root: Path, rep: Report) -> None:
+    """The zero-shell gate for the parts of the environment that wire hooks up:
+    profile entries under claude/hooks/ may name only the hook module and the
+    non-hook helpers (_lib.sh, docs-mcp.sh — see NOT_HOOK_SCRIPTS), and the hook
+    module itself must never spawn a shell."""
+    for prof in sorted((root / "profiles").glob("*.json")):
+        data = json.loads(prof.read_text(encoding="utf-8"))
+        files = data.get("files", {})
+        for entry in files.get("include", []) + files.get("exclude", []):
+            if entry.startswith("claude/hooks/") and entry.endswith(".sh") \
+                    and entry.rsplit("/", 1)[-1] not in NOT_HOOK_SCRIPTS:
+                rep.add("zero-shell", f"{prof.name}: hook definition references a shell script: {entry}")
+    module = root / "claude" / "hooks" / "huitzo_hooks.py"
+    if module.is_file() and "shell=True" in module.read_text(encoding="utf-8", errors="replace"):
+        rep.add("zero-shell", "claude/hooks/huitzo_hooks.py contains shell=True")
 
 
 def check_plugin(root: Path, rep: Report) -> None:
@@ -260,6 +323,8 @@ def check_plugin(root: Path, rep: Report) -> None:
         rep.add("plugin", f"agent not listed in plugin.json: claude/agents/{missing}")
     for extra in sorted(listed - on_disk):
         rep.add("plugin", f"plugin.json lists a non-existent agent: {extra}")
+    if not (root / "claude" / "hooks" / "huitzo_hooks.py").is_file():
+        rep.add("plugin", "hook module missing: claude/hooks/huitzo_hooks.py")
     hooks_rel = manifest.get("hooks")
     if hooks_rel:
         hooks_path = root / hooks_rel
@@ -268,11 +333,10 @@ def check_plugin(root: Path, rep: Report) -> None:
         else:
             text = hooks_path.read_text(encoding="utf-8")
             for m in re.finditer(r"\$\{CLAUDE_PLUGIN_ROOT\}/([A-Za-z0-9_./-]+)", text):
-                script = root / m.group(1)
-                if not script.exists():
+                # The hook module is run by the launcher's Python (`-I -X utf8`),
+                # so it must exist but needs no executable bit (unlike 2.2.x .sh).
+                if not (root / m.group(1)).exists():
                     rep.add("plugin", f"hook script missing: {m.group(1)}")
-                elif not os.access(script, os.X_OK):
-                    rep.add("plugin", f"hook script not executable: {m.group(1)}")
             check_hook_objects(json.loads(text).get("hooks", {}), hooks_rel, rep)
     mcp_rel = manifest.get("mcpServers")
     if isinstance(mcp_rel, str):
@@ -288,14 +352,11 @@ def check_plugin(root: Path, rep: Report) -> None:
         data = json.loads(settings.read_text(encoding="utf-8"))
         if "mcpServers" in data:
             rep.add("plugin", "claude/settings.json has mcpServers (ignored by Claude Code; use .mcp.json)")
+        # Exec form in the seed channel too: the script arg points at
+        # $CLAUDE_PROJECT_DIR/.claude/hooks/huitzo_hooks.py, whose existence is
+        # the module check above (that path is this repo's claude/hooks/ file
+        # once seeded).
         check_hook_objects(data.get("hooks", {}), "claude/settings.json", rep)
-        for group in data.get("hooks", {}).values():
-            for entry in group:
-                for hook in entry.get("hooks", []):
-                    cmd = hook.get("command", "")
-                    m = re.search(r"\.claude/hooks/([A-Za-z0-9_.-]+)", cmd)
-                    if m and not (root / "claude" / "hooks" / m.group(1)).exists():
-                        rep.add("plugin", f"settings.json references missing hook script: {m.group(1)}")
     marketplace = root / ".claude-plugin" / "marketplace.json"
     if marketplace.exists():
         mk = json.loads(marketplace.read_text(encoding="utf-8"))
@@ -365,8 +426,8 @@ def check_text(root: Path, rep: Report) -> None:
                 continue
             if label.startswith("builtin-shadowing") and "dashboard" in rel:
                 continue  # the dashboard SDK ships its own TimeoutError class (TypeScript)
-            if rel == "CHANGELOG.md" or rel.startswith("scripts/"):
-                continue  # validators name the wrong tokens on purpose
+            if rel == "CHANGELOG.md" or rel.startswith("scripts/") or rel.startswith("tests/"):
+                continue  # validators and tests name the wrong tokens on purpose
             for m in pat.finditer(text):
                 line = text.count("\n", 0, m.start()) + 1
                 line_start = text.rfind("\n", 0, m.start()) + 1
@@ -391,6 +452,7 @@ def main(argv: list[str]) -> int:
     check_symlinks(root, rep)
     check_profiles(root, rep)
     check_plugin(root, rep)
+    check_zero_shell(root, rep)
     check_frontmatter(root, rep)
     check_text(root, rep)
     check_stamps(root, rep)

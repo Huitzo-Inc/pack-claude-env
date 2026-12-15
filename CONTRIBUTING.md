@@ -9,7 +9,7 @@ both working.
 ```bash
 python3 scripts/validate_env.py          # structure, frontmatter, information boundary, stale tokens, wrong teaching
 python3 scripts/check_legal_headers.py   # SPDX headers on scripts (never change the identifier)
-bash scripts/test_hooks.sh               # hook behaviour against synthetic Claude Code events
+python3 -m pytest -q tests/              # hook module behaviour against synthetic Claude Code events (runs on Linux, macOS and Windows — no shell)
 python3 scripts/simulate_seed.py         # what each profile seeds into a project
 claude plugin validate . --strict        # marketplace + plugin manifest
 claude plugin validate ./claude --strict # skills and agents frontmatter

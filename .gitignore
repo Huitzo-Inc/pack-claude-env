@@ -1,6 +1,10 @@
 # Claude Code auto-memory (developer-specific)
 .claude/agent-memory*/
 
+# Python test caches (pytest + imported hook module)
+__pycache__/
+.pytest_cache/
+
 # OS
 .DS_Store
 Thumbs.db

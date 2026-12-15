@@ -3,6 +3,35 @@
 All notable changes to the Huitzo developer environment. Versions follow the
 plugin manifest (`.claude-plugin/plugin.json`).
 
+## 3.0.0 — 2026-12
+
+### Breaking (issue #27: shell-free hooks)
+- The four bash hooks (`session-start.sh`, `secrets-scan.sh`, `post-edit.sh`,
+  `pre-stop.sh`) are one stdlib-only Python module,
+  `claude/hooks/huitzo_hooks.py`, launched in Claude Code's exec form — no
+  shell is involved on any OS, so native Windows needs no Git Bash.
+- Hooks now require the `huitzo` launcher 0.5.0 or later (upgrade:
+  `brew upgrade huitzo`, or `huitzo --launcher-update`): the hook command is
+  `huitzo --launcher-version --launcher-python <module> <event>`, which runs
+  the managed venv's Python as `python -I -X utf8`. With an older launcher —
+  or before the CLI's first run creates the managed venv — hooks are skipped
+  and never block a tool call (old launchers answer `--launcher-version` and
+  exit 0; each hook keeps `"onFailure": "continue"`).
+- Copy-mode (seed-channel) projects: re-run `/huitzo:huitzo-init` (or
+  re-copy `claude/`) **and delete the old `.claude/hooks/*.sh` hook scripts**;
+  `huitzo_hooks.py` replaces all four. `docs-mcp.sh` and `_lib.sh` stay —
+  `docs-mcp.sh` is the docs MCP launcher (tracked separately), not a hook.
+- Behaviour is a verbatim port: same patterns, same messages, same exit
+  codes (exit 2 only for a secrets-scan match), same "silent outside a
+  Huitzo project / outside git" rules, same `HUITZO_SECRETS_SCAN=off|warn`.
+
+### Changed
+- Tests: `scripts/test_hooks.sh` → `tests/test_hooks.py` (pytest, runs on
+  Linux, macOS and Windows); CI now runs the hook tests on all three.
+- `scripts/validate_env.py` enforces the exec-form hook contract and a
+  zero-shell gate (no hook definition references `.sh`, `bash`, `sh -c`,
+  `jq`; the module never spawns a shell).
+
 ## 2.3.0 — 2026-12
 
 ### Added
