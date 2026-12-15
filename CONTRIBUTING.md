@@ -19,6 +19,23 @@ python3 scripts/check_links.py           # network: every external link resolves
 
 CI runs the same checks.
 
+## Hooks and scripts run everywhere
+
+Developers use this environment on Linux, macOS and native Windows, so a hook or
+script that works on one and breaks on another is a defect.
+
+- Hook tests run on Linux, macOS and Windows CI, and must pass on all three before
+  a change merges. A red or missing leg on any of them blocks the pull request; do
+  not rerun past it.
+- No hook may require a shell. A hook must not depend on `bash`, Git Bash, `sh` or
+  any Unix tool being on `PATH` (a Windows machine often has none). Write hooks in
+  Python and run them through the Huitzo launcher (`huitzo --launcher-python`),
+  which needs no shell. A hook must also fail open: if its runtime is missing or
+  broken it exits 0 rather than block the user's tool call. Only a deliberate
+  decision to block exits 2.
+- Read and write files as UTF-8 and build paths with `pathlib`, not string
+  concatenation with `/`.
+
 ## Layout rules (do not break)
 
 - `claude/` is copied verbatim into a project's `.claude/` by the CLI, filtered
