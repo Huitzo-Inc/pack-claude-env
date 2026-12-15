@@ -13,7 +13,9 @@ Description: Structural, accuracy and information-boundary validator for the
       2. Profiles: every listed path exists; for partial profiles every file under
          claude/ is either included or covered by an exclude prefix.
       3. Plugin manifest: agents list == claude/agents/*.md; hook scripts exist and
-         are executable; settings.json carries no `mcpServers` (Claude Code ignores it).
+         are executable; every hook object sets `onFailure: "continue"` (a hook that
+         cannot launch must never block the tool call — see #27); settings.json carries
+         no `mcpServers` (Claude Code ignores it).
       4. Frontmatter: skills have name == folder + description; agents have
          name + description.
       5. Information boundary: no private-repo links, retired vocabulary, internal
@@ -180,6 +182,25 @@ def check_profiles(root: Path, rep: Report) -> None:
                 rep.add("profiles", f"{prof.name}: include entry outside claude/: {entry}")
 
 
+def check_hook_objects(hooks: dict, where: str, rep: Report) -> None:
+    """Every hook object must set onFailure (Huitzo-Inc/pack-claude-env#27): on native
+    Windows without Git Bash the .sh commands cannot launch, and per the Claude Code
+    hooks docs a launch failure with onFailure unset blocks the tool call. The field
+    needs Claude Code 2.1.295 or later. "block" is a valid value but every hook we ship
+    must "continue" so a missing shell never blocks edits."""
+    for group in hooks.values():
+        for entry in group:
+            for hook in entry.get("hooks", []):
+                cmd = hook.get("command", "?")
+                value = hook.get("onFailure")
+                if value is None:
+                    rep.add("onFailure", f'{where}: hook {cmd!r} has no onFailure; it must be "continue"')
+                elif value not in {"continue", "block"}:
+                    rep.add("onFailure", f'{where}: hook {cmd!r} has onFailure {value!r}; expected "continue" or "block"')
+                elif value != "continue":
+                    rep.add("onFailure", f'{where}: hook {cmd!r} sets onFailure "block"; shipped hooks must "continue"')
+
+
 def check_plugin(root: Path, rep: Report) -> None:
     manifest_path = root / ".claude-plugin" / "plugin.json"
     if not manifest_path.exists():
@@ -208,6 +229,7 @@ def check_plugin(root: Path, rep: Report) -> None:
                     rep.add("plugin", f"hook script missing: {m.group(1)}")
                 elif not os.access(script, os.X_OK):
                     rep.add("plugin", f"hook script not executable: {m.group(1)}")
+            check_hook_objects(json.loads(text).get("hooks", {}), hooks_rel, rep)
     mcp_rel = manifest.get("mcpServers")
     if isinstance(mcp_rel, str):
         mcp_path = root / mcp_rel
@@ -222,6 +244,7 @@ def check_plugin(root: Path, rep: Report) -> None:
         data = json.loads(settings.read_text(encoding="utf-8"))
         if "mcpServers" in data:
             rep.add("plugin", "claude/settings.json has mcpServers (ignored by Claude Code; use .mcp.json)")
+        check_hook_objects(data.get("hooks", {}), "claude/settings.json", rep)
         for group in data.get("hooks", {}).values():
             for entry in group:
                 for hook in entry.get("hooks", []):
