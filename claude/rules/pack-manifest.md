@@ -8,6 +8,8 @@ paths:
 
 # Pack Manifest Rules
 
+> Verified against huitzo-sdk 1.17.0 (2026-12).
+
 Checklist to run through every time `huitzo.yaml` is touched. Full field
 reference: the `huitzo-manifest` skill (load it via the Skill tool if you need
 the complete schema — this file is the checklist, not the reference).
@@ -51,6 +53,7 @@ token from `permissions:`:
 | `tts:synthesize` | `services.tts` |
 | `mcp:call` | ≥1 entry in `mcp_servers` |
 | `ssh:execute` | `services.ssh` **and** non-empty `ssh_targets.allowed` |
+| `db:access` | `services.db` with a non-empty `integrations` list (and `services.db` needs `db:access`) |
 | `commands:execute:<@scope/pack>` | nothing here — backing lives in the target pack |
 
 - [ ] Adding a permission token to `permissions:`? Add the same token to
@@ -73,6 +76,21 @@ token from `permissions:`:
 - [ ] If `schedule` is set: 5-field cron, digits/`*`/`-`/`/`/`,`/spaces only,
       and no more often than once every 15 minutes. Also declare
       `services.cron`.
+
+## `state:` collections and `declarations:`
+
+- [ ] Each `state.collections[].model` is a class ref `module.path:Class`,
+      not a bare class name; `scope` is `user`, `tenant` or `pack`; the
+      collection name is lowercase and ≤ 64 chars.
+- [ ] No two collections in one scope have overlapping `key_prefix`s
+      (`a` and `a/b` overlap — the load fails).
+- [ ] Every `ctx.storage.collection(...)` call in code repeats a declared
+      entry: same `name`, `scope` and `key_prefix`.
+- [ ] `commands[].reads`/`writes` name only declared collections;
+      `commands[].calls` names only declared commands.
+- [ ] `declarations: strict` (or the `advisory` default) is a deliberate
+      choice: it decides whether the code-vs-declaration check errors or
+      merely warns.
 
 ## After editing
 
