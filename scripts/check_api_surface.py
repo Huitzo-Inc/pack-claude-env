@@ -30,7 +30,7 @@ import textwrap
 from pathlib import Path
 
 VERSIONS = {
-    "huitzo-sdk": "1.7.0",
+    "huitzo-sdk": "1.17.0",
     "@huitzo/dashboard-sdk-react": "7.0.0",
     "@huitzo/dashboard-sdk": "0.7.0",
 }
@@ -68,7 +68,8 @@ EXPECTED_CORE_EXPORTS = {
 }
 
 PY_ASSERTIONS = r'''
-import asyncio, inspect, typing
+import asyncio, inspect, re, sys, typing
+from pathlib import Path
 import huitzo_sdk
 from huitzo_sdk import command, Context
 from huitzo_sdk import errors as E
@@ -139,7 +140,7 @@ from huitzo_sdk.manifest import permissions as P
 tokens = {t.value for t in P.PermissionToken}
 expected_tokens = {"storage:read", "storage:write", "files:read", "files:write", "files:delete",
                    "llm:complete", "llm:stream", "http:request", "email:send", "telegram:send",
-                   "mcp:call", "ssh:execute", "exec:local", "tts:synthesize"}
+                   "mcp:call", "ssh:execute", "exec:local", "tts:synthesize", "db:access"}
 check(tokens == expected_tokens, f"permission tokens differ: missing={expected_tokens - tokens} extra={tokens - expected_tokens}")
 check(callable(getattr(P, "parse_permission", None)), "parse_permission should be importable")
 
@@ -152,6 +153,139 @@ check(PackManifest.model_config.get("extra") == "forbid", "PackManifest uses ext
 for c in ("llm", "http", "email", "telegram", "tts", "files", "ssh", "db", "storage", "commands",
           "secrets", "log", "cron", "pipeline", "mcp", "integrations"):
     check(hasattr(Context, c), f"Context.{c} property missing")
+
+# --- facts added or corrected for the 1.17.0 refresh (each block is a doc claim;
+# a renamed or removed symbol fails its own block instead of hiding the others) ---
+
+def _section(label, fn):
+    try:
+        fn()
+    except Exception as exc:
+        failures.append(f"{label}: could not check against huitzo-sdk: {type(exc).__name__}: {exc}")
+
+
+def _check_storage_collection():
+    # ctx.storage.collection(name, Model, *, scope=, key_prefix=): both keyword
+    # args required, returns the typed accessor; scope matches the manifest.
+    p = inspect.signature(StorageClient.collection).parameters
+    check(list(p) == ["self", "name", "model", "scope", "key_prefix"],
+          f"StorageClient.collection params should be (self, name, model, *, scope, key_prefix), got {list(p)}")
+    for kw in ("scope", "key_prefix"):
+        check(p[kw].kind is inspect.Parameter.KEYWORD_ONLY and p[kw].default is inspect.Parameter.empty,
+              f"StorageClient.collection {kw}= must be a required keyword argument")
+    from huitzo_sdk.storage.collection import Collection, CollectionScope
+    check(set(typing.get_args(CollectionScope)) == {"user", "tenant", "pack"},
+          f"CollectionScope should be user|tenant|pack, got {typing.get_args(CollectionScope)}")
+    for meth in ("get", "save", "delete", "exists", "ids", "all", "key"):
+        check(hasattr(Collection, meth), f"Collection.{meth} missing (docs teach it)")
+    # ctx.storage.transaction(): an async context manager.
+    check("AsyncContextManager" in str(inspect.signature(StorageClient.transaction).return_annotation),
+          "StorageClient.transaction() should return an async context manager")
+    # tenant scope is partitioned per pack — docs teach "no pack ever sees
+    # another pack's tenant keys".
+    from huitzo_sdk.storage.namespace import StorageNamespace
+    check("partitioned per pack" in (StorageNamespace.__doc__ or ""),
+          "docs teach tenant scope is partitioned per pack; StorageNamespace no longer says so — re-verify")
+
+
+def _check_llm_generate():
+    # ctx.llm.generate(..., schema=Model, schema_retries=) -> LLMResult with .parsed.
+    p = inspect.signature(LLMClient.generate).parameters
+    check("schema" in p and "schema_retries" in p, "LLMClient.generate should accept schema= and schema_retries=")
+    check(p["schema_retries"].default == 2, f"schema_retries default should be 2, got {p['schema_retries'].default!r}")
+    from huitzo_sdk.integrations import llm as _llm
+    check(_llm.MAX_SCHEMA_RETRIES == 3, f"MAX_SCHEMA_RETRIES should be 3 (docs say 0-3), got {_llm.MAX_SCHEMA_RETRIES}")
+    from huitzo_sdk.integrations.llm import LLMResult
+    check("parsed" in getattr(LLMResult, "__dataclass_fields__", {}) or getattr(LLMResult, "parsed", None) is not None,
+          "LLMResult.parsed missing (docs teach result.parsed)")
+
+
+def _check_tts_batch():
+    # ctx.tts.synthesize_batch is real: the client method and the fixture
+    # backend's implementation.
+    from huitzo_sdk.integrations.tts import (
+        TTSClient, TTSBackend, SUPPORTED_OUTPUT_FORMATS, MAX_BATCH_SEGMENTS, MAX_BATCH_CHARACTERS)
+    check(set(SUPPORTED_OUTPUT_FORMATS) == {"mp3_44100_64", "mp3_44100_128"},
+          f"SUPPORTED_OUTPUT_FORMATS changed: {SUPPORTED_OUTPUT_FORMATS}")
+    check(MAX_BATCH_SEGMENTS == 500 and MAX_BATCH_CHARACTERS == 200000,
+          f"batch ceilings changed: docs teach 500 segments / 200000 characters, got {MAX_BATCH_SEGMENTS}/{MAX_BATCH_CHARACTERS}")
+    p = inspect.signature(TTSClient.synthesize_batch).parameters
+    check("segments" in p and p["voice_id"].kind is inspect.Parameter.KEYWORD_ONLY,
+          "TTSClient.synthesize_batch(segments, *, voice_id, ...) signature changed")
+    from huitzo_sdk.integrations._fixture_backends import FixtureTTSBackend
+    check(FixtureTTSBackend.synthesize_batch is not TTSBackend.synthesize_batch,
+          "docs teach synthesize_batch is implemented by platform backends, not a type contract")
+
+
+def _check_mcp_family():
+    # The MCP error family is exported from top-level huitzo_sdk (no public
+    # MCP client class).
+    for n in ("MCPError", "MCPConnectionError", "MCPToolError", "MCPTimeoutError", "MCPSchemaError"):
+        check(hasattr(huitzo_sdk, n) and n in huitzo_sdk.__all__,
+              f"{n} should be exported from top-level huitzo_sdk (docs teach that)")
+    check(issubclass(E.MCPError, E.IntegrationError), "MCPError should derive from IntegrationError")
+    # Error-tree details: LLMError kwargs are all optional; ExtensionNotAvailable
+    # is not retryable.
+    p = inspect.signature(E.LLMError.__init__).parameters
+    required = [n for n, q in p.items() if n != "self" and q.default is inspect.Parameter.empty]
+    check(not required, f"LLMError kwargs should all be optional; required: {required}")
+    check(E.ExtensionNotAvailable.retryable is False, "ExtensionNotAvailable should default retryable=False (docs say so)")
+    check(E.MCPError.retryable is True, "MCPError should default retryable=True")
+
+
+def _check_testing_module():
+    # huitzo_sdk.testing exists (docs teach the harness and scenario replay).
+    import huitzo_sdk.testing as T
+    want = {"Harness", "Stubs", "run_scenarios", "record_scenario", "load_pack", "freeze"}
+    check(want <= set(T.__all__), f"huitzo_sdk.testing exports changed: missing={sorted(want - set(T.__all__))}")
+
+
+def _check_manifest_state():
+    # state + declarations are top-level keys; data_types is gone; commands
+    # carry reads/writes/returns/calls.
+    from huitzo_sdk.manifest.models import StateSection, StateCollection
+    check("data_types" not in PackManifest.model_fields, "data_types should no longer be a top-level manifest key")
+    check("state" in PackManifest.model_fields, "state should be a top-level manifest key")
+    check("declarations" in PackManifest.model_fields, "declarations should be a top-level manifest key")
+    check(PackManifest.model_fields["declarations"].default == "advisory",
+          "declarations default should be 'advisory'")
+    check(set(typing.get_args(PackManifest.model_fields["declarations"].annotation)) == {"strict", "advisory"},
+          "declarations should be Literal strict|advisory")
+    check(set(StateSection.model_fields) == {"collections"},
+          f"StateSection fields changed: {sorted(StateSection.model_fields)}")
+    check(set(StateCollection.model_fields) == {"name", "scope", "key_prefix", "model", "description"},
+          f"StateCollection fields changed: {sorted(StateCollection.model_fields)}")
+    check(set(typing.get_args(StateCollection.model_fields["scope"].annotation)) == {"user", "tenant", "pack"},
+          "state collection scope should be user|tenant|pack")
+    check(not StateCollection.model_fields["description"].is_required(),
+          "state collection description should be optional")
+    for fld in ("reads", "writes", "calls"):
+        check(fld in CommandSpec.model_fields and CommandSpec.model_fields[fld].default_factory is list,
+              f"CommandSpec.{fld} should default to an empty list")
+    check("returns" in CommandSpec.model_fields and not CommandSpec.model_fields["returns"].is_required(),
+          "CommandSpec.returns should be an optional class ref")
+
+
+def _check_manifest_key_table():
+    # The skill's top-level key table must equal PackManifest.model_fields exactly.
+    skill_text = (Path(sys.argv[1]) / "claude" / "skills" / "huitzo-manifest" / "SKILL.md").read_text(encoding="utf-8")
+    section = skill_text.split("## Top-level sections", 1)[1].split("\n## ", 1)[0]
+    table = set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", section, re.M))
+    model_keys = set(PackManifest.model_fields)
+    check(table == model_keys,
+          f"manifest key table != PackManifest.model_fields: missing={sorted(model_keys - table)} extra={sorted(table - model_keys)}")
+
+
+for _label, _fn in (
+    ("storage.collection/transaction", _check_storage_collection),
+    ("llm.generate(schema=, schema_retries=)", _check_llm_generate),
+    ("tts.synthesize_batch", _check_tts_batch),
+    ("MCP error family", _check_mcp_family),
+    ("huitzo_sdk.testing", _check_testing_module),
+    ("manifest state/declarations", _check_manifest_state),
+    ("manifest key table", _check_manifest_key_table),
+):
+    _section(_label, _fn)
 
 print("\n".join(failures))
 '''
@@ -173,7 +307,8 @@ def check_python(tmp: Path) -> list[str]:
         return [f"pip install huitzo-sdk failed: {r.stderr.strip()[-400:]}"]
     script = tmp / "assert_sdk.py"
     script.write_text(textwrap.dedent(PY_ASSERTIONS))
-    r = run([str(py), str(script)])
+    repo_root = str(Path(__file__).resolve().parents[1])
+    r = run([str(py), str(script), repo_root])
     if r.returncode != 0:
         return [f"assertion script crashed: {r.stderr.strip()[-600:]}"]
     return [line for line in r.stdout.splitlines() if line.strip()]
