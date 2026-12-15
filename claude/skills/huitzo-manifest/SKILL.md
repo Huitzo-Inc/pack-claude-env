@@ -3,7 +3,7 @@ name: huitzo-manifest
 description: "huitzo.yaml manifest schema v2: sections, permissions, policy, validation. Use editing huitzo.yaml or debugging validate/sync errors. Not ctx API (huitzo-sdk) or dashboards (huitzo-dashboard-sdk)."
 ---
 
-> Verified against huitzo-sdk 1.7.0 (2026-09).
+> Verified against huitzo-sdk 1.17.0 (2026-12).
 
 # Huitzo Pack Manifest (`huitzo.yaml`, schema v2)
 
@@ -27,7 +27,8 @@ Loader limits: manifest file must be ≤ 1 MB, valid UTF-8, and plain YAML —
 | `permissions` | list of tokens | optional | `[]` |
 | `commands` | list, min 1 | ✅ | — |
 | `services` | object | optional | — |
-| `data_types` | list | optional | `[]` |
+| `declarations` | `strict`\|`advisory` | optional | `advisory` |
+| `state` | object | optional | — |
 | `mcp_servers` | list | optional | `[]` |
 | `extensions` | list | optional | `[]` |
 | `ssh_targets` | object | optional | — |
@@ -86,11 +87,10 @@ Every pack MUST declare a governance card. There is no default; omitting
    `services.http` isn't declared at all, that's also an error.
 3. Every name in `policy.escalation.requires_human_approval` must match a real
    `commands[].name` in this same manifest.
-4. No duplicate command names, MCP server names, data-type names, or
-   permission tokens (checked across `permissions` and `policy.allowed_actions`
-   together).
+4. No duplicate command names, MCP server names, state-collection names, or
+   permission tokens (checked in `permissions` and `policy.allowed_actions`).
 
-## `permissions:` — the 14 tokens + one parameterized grant
+## `permissions:` — the 15 tokens + one parameterized grant
 
 The vocabulary is **closed** — any other string is rejected. Each token
 (except a few "always available" ones) requires its backing `services:`
@@ -156,6 +156,10 @@ this manifest — only the format is checked here.
 | `deprecated` | bool | optional | `false` |
 | `deprecation_message` | string | optional | — |
 | `resources` | object | optional | — |
+| `reads` | list of `state.collections` names | optional | `[]` |
+| `writes` | list of `state.collections` names | optional | `[]` |
+| `returns` | class ref `module.path:Class` (the typed return model) | optional | — |
+| `calls` | list of command names this command runs | optional | `[]` |
 
 **There is no `enabled` field.** `extra="forbid"` means an unrecognized key
 anywhere in a command entry fails the whole manifest, not just that command.
@@ -222,6 +226,53 @@ every sub-block.
 `max_tokens`, or `temperature` field. A pack declares a capability floor
 (`requirements`) or named `profiles`; it never names a model. `services.llm: {}`
 (all defaults) is enough to back `llm:complete`/`llm:stream`.
+
+## `state:` — declared durable state, and `declarations:`
+
+`state.collections` declares the record families a pack persists (≤ 200).
+Each entry:
+
+| Field | Type | Required |
+|---|---|---|
+| `name` | lowercase letters, digits, `-` or `_`, starts with a letter, ≤ 64 chars | ✅ |
+| `scope` | `user`\|`tenant`\|`pack` | ✅ |
+| `key_prefix` | `/`-separated segments of letters, digits, `_`, `-` or `.` (no `.`/`..` segment), no leading/trailing `/`, ≤ 200 chars | ✅ |
+| `model` | class ref `module.path:Class` naming the pydantic record model | ✅ |
+| `description` | string | optional |
+
+- Two collections in the **same scope** may not have overlapping key
+  prefixes (`a` and `a/b` count as an overlap) — the load fails.
+- The runtime accessor must repeat the entry:
+  `ctx.storage.collection(name, Model, scope=..., key_prefix=...)` stores
+  `<key_prefix>/<id>` in that scope (see the `huitzo-sdk` skill).
+- `commands[].reads` / `writes` name the collections each command touches
+  (collection *names*), `calls` names commands it runs; the load rejects a
+  name that isn't a declared collection or command.
+
+`declarations:` (top-level, `strict` | `advisory`, default `advisory`) sets
+how the code-vs-declaration check reports: it compares what each command
+actually does with its `reads`/`writes`/`returns`/`calls` and the
+`state.collections`; `strict` turns a mismatch into an error, `advisory`
+leaves it a warning.
+
+```yaml
+declarations: strict
+
+state:
+  collections:
+    - name: claims
+      scope: user
+      key_prefix: claims/2026
+      model: "my_pack.models:ClaimRecord"
+      description: One record per triaged claim
+
+commands:
+  - name: triage-claim
+    description: Extract, assess and route one claim
+    entry_point: "my_pack.commands.triage:triage_claim"
+    reads: [claims]
+    writes: [claims]
+```
 
 ## `mcp_servers:` — MCP servers the pack connects to
 
@@ -413,6 +464,8 @@ hand-edit it; edit `huitzo.yaml` and re-run `huitzo pack sync`.
 | A `fallback` stage after the stage that may fail ❌ | Handle the failure inside the stage; `fail_fast` skips every later stage. |
 | `mcp_servers: [{name: x, type: stdio, command: ["npx", "-y", "@acme/mcp-server"]}]` ❌ | Pin a version: `"@acme/mcp-server@1.4.2"`. |
 | `schedule: "*/5 * * * *"` ❌ | Every 15 minutes is the floor — use `"*/15 * * * *"` or wider. |
+| `state: {collections: [{name: claims, scope: user, key_prefix: claims, model: ClaimRecord}]}` ❌ | `model` is a class ref: `my_pack.models:ClaimRecord` — a bare class name fails the load. |
+| Two `state.collections` in one scope with prefixes `claims` and `claims/2026` ❌ | Keep key prefixes disjoint per scope — overlapping prefixes fail the load. |
 | Any stray top-level or nested key not in the tables above ❌ | Remove it — every model is `extra="forbid"`; unknown keys fail the load. |
 
 ## Read more

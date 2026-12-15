@@ -3,6 +3,41 @@
 All notable changes to the Huitzo developer environment. Versions follow the
 plugin manifest (`.claude-plugin/plugin.json`).
 
+## Unreleased
+
+### Added
+- `huitzo-sdk`: `ctx.storage.collection(name, Model, *, scope=, key_prefix=)`
+  for declared state collections, `ctx.storage.transaction()`, and
+  `ctx.llm.generate(..., schema=Model, schema_retries=)` with `result.parsed`
+  — each with a short correct example and an anti-pattern row.
+- `huitzo-manifest`: a `state:` section (`state.collections` sub-schema, the
+  no-overlapping-prefix rule, per-command `reads`/`writes`/`returns`/`calls`)
+  and the `declarations: strict|advisory` semantics, with an example.
+- `pack-manifest` rule: a "state collections and declarations" checklist
+  section.
+- `scripts/check_api_surface.py`: one assertion per fact added or corrected
+  here, and a check that the `huitzo-manifest` top-level key table equals
+  `PackManifest.model_fields`.
+- `scripts/validate_env.py`: every "Verified against huitzo-sdk X" stamp in
+  the five reference docs must equal the pinned version in
+  `scripts/check_api_surface.py`.
+
+### Changed
+- Re-verified and re-stamped against `huitzo-sdk` 1.17.0 (2026-12):
+  `huitzo-sdk`, `huitzo-manifest`, `00-huitzo-core`, `sdk-patterns`,
+  `pack-manifest`.
+- `huitzo-manifest`: the top-level table now mirrors `PackManifest.model_fields`
+  — retired `data_types` is gone, `state` and `declarations` are in; the
+  permission token count is corrected to 15 (`db:access`); the duplicate-name
+  rule now names state collections instead of data types.
+- `huitzo-sdk`: `ctx.tts.synthesize_batch` is taught as implemented by the
+  platform backends (it was documented as a type contract only); the `ctx.mcp`
+  note names the MCP error family the SDK exports; `huitzo_sdk.testing` is
+  documented (it exists now); the `tenant` storage scope is re-taught as
+  pack-partitioned (the cross-pack collision footgun no longer applies); the
+  error tree's `LLMError` entry and the `retryable` defaults were corrected.
+- `huitzo-sdk`: the LLM service table lists `generate` / `generate_stream`.
+
 ## 2.2.1 — 2026-12
 
 ### Fixed
